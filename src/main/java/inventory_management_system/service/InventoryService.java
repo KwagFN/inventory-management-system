@@ -13,6 +13,11 @@ import inventory_management_system.mapper.ProductMapper;
 import inventory_management_system.mapper.StockMovementMapper;
 import inventory_management_system.repository.ProductRepository;
 import inventory_management_system.repository.StockMovementRepository;
+import inventory_management_system.config.RabbitMQConfig;
+import inventory_management_system.dto.event.LowStockEvent;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -28,6 +33,8 @@ public class InventoryService {
     private final StockMovementRepository stockMovementRepository;
     private final ProductMapper productMapper;
     private final StockMovementMapper stockMovementMapper;
+    private static final Logger log = LoggerFactory.getLogger(InventoryService.class);
+    private final RabbitTemplate rabbitTemplate;
 
     @Transactional
     public ProductResponse createProduct(CreateProductRequest request) {
@@ -71,6 +78,27 @@ public class InventoryService {
         movement.setMovementType(request.movementType());
         movement.setQuantity(request.quantity());
         movement.setReason(request.reason());
+
+        if (request.movementType() == MovementType.OUTGOING
+                && product.getQuantity() <= product.getMinQuantity()) {
+
+            LowStockEvent event = new LowStockEvent(
+                    product.getId(),
+                    product.getName(),
+                    product.getSku(),
+                    product.getQuantity(),
+                    product.getMinQuantity()
+            );
+
+            rabbitTemplate.convertAndSend(
+                    RabbitMQConfig.EXCHANGE,
+                    RabbitMQConfig.ROUTING_KEY,
+                    event
+            );
+
+            log.warn("Low stock alert published for product: {} | Current: {} | Min: {}",
+                    product.getName(), product.getQuantity(), product.getMinQuantity());
+        }
 
         StockMovement saved = stockMovementRepository.save(movement);
         return stockMovementMapper.toResponse(saved);
