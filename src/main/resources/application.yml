@@ -28,6 +28,10 @@ spring:
     connection-timeout: 5000
     dynamic: true
 
+  mvc:
+    problemdetails:
+      enabled: true
+
 server:
   port: 8080
 
